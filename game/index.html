@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emberfall Isle — a castaway survival game</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1526; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  /* The canvas keeps its 16:9 backing store at every window size: letterboxed, never
+     stretched, so the world is never squashed on a window that is not 16:9. */
+  #game { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(100vw, calc(100vh * 16 / 9)); height: min(100vh, calc(100vw * 9 / 16)); display: block; touch-action: none; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #hud { position: fixed; inset: 0; pointer-events: none; color: #f2ead8; }
+  #topbar { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 12px; gap: 12px; }
+  .panel { background: rgba(16, 22, 30, 0.72); border: 1px solid rgba(242, 234, 216, 0.22); border-radius: 10px; padding: 8px 12px; }
+  #vitals { min-width: 240px; }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; font-size: 14px; }
+  .bar-label { width: 20px; text-align: center; }
+  .bar { flex: 1; height: 12px; background: rgba(0,0,0,0.55); border-radius: 6px; overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 6px; transition: width 0.2s; }
+  #health-fill { background: #e5534b; width: 100%; }
+  #hunger-fill { background: #f2a541; width: 100%; }
+  .bar > div.low { animation: pulse 0.8s infinite alternate; }
+  @keyframes pulse { from { filter: brightness(1); } to { filter: brightness(1.7); } }
+  .bar-num { width: 28px; text-align: right; font-variant-numeric: tabular-nums; }
+  #clock { text-align: center; min-width: 220px; }
+  #day-label { font-size: 19px; font-weight: 700; }
+  #phase-row { font-size: 13px; color: #d8cfba; margin-top: 2px; }
+  #time-track { position: relative; height: 8px; margin-top: 6px; border-radius: 4px; background: linear-gradient(90deg, #f2c94c 0%, #f2c94c 63%, #e8956b 70%, #1c2a4a 72%, #1c2a4a 97%, #e8956b 100%); }
+  #time-marker { position: absolute; top: -4px; width: 4px; height: 16px; background: #fff; border-radius: 2px; box-shadow: 0 0 4px #fff; }
+  #bagbar { min-width: 230px; }
+  #bag-title { font-size: 17px; font-weight: 700; margin-bottom: 6px; }
+  #bag-title span { font-size: 13px; font-weight: 400; color: #d8cfba; margin-left: 4px; }
+  #inventory { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-start; max-width: 320px; }
+  .chip { background: rgba(16, 22, 30, 0.72); border: 1px solid rgba(242, 234, 216, 0.22); border-radius: 8px; padding: 5px 9px; font-size: 17px; }
+  .chip b { margin-left: 4px; font-variant-numeric: tabular-nums; }
+  .chip.empty { opacity: 0.7; border-style: dashed; }
+  #objective { position: absolute; top: 86px; left: 50%; transform: translateX(-50%); background: rgba(16, 22, 30, 0.6); border-radius: 8px; padding: 5px 14px; font-size: 14px; color: #ffe9a8; white-space: nowrap; }
+  #messages { position: absolute; left: 12px; bottom: 92px; font-size: 14px; text-shadow: 0 1px 2px rgba(0,0,0,0.8); }
+  #messages div { margin-top: 2px; }
+  #craftbar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: auto; }
+  #craftbar button { font-family: inherit; font-size: 13px; color: #f2ead8; background: rgba(16, 22, 30, 0.78); border: 1px solid rgba(242, 234, 216, 0.35); border-radius: 10px; padding: 6px 10px; cursor: pointer; line-height: 1.35; }
+  #craftbar button small { color: #d8cfba; font-size: 12px; }
+  #craftbar button:hover:not(:disabled) { background: rgba(60, 70, 50, 0.85); }
+  #craftbar button:disabled { opacity: 0.45; cursor: default; }
+  #craftbar button.owned { border-color: #4caf50; color: #b9f6ca; }
+  #help { position: absolute; right: 12px; bottom: 12px; font-size: 11px; color: rgba(242,234,216,0.65); text-align: right; line-height: 1.5; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Emberfall Isle: gather wood, stone, berries and fiber, craft a campfire, torch, shelter, spear, bow and axe, and survive the wolves at night"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+<div id="hud">
+  <div id="topbar">
+    <div id="vitals" class="panel">
+      <div class="bar-row"><span class="bar-label">❤️</span><div class="bar"><div id="health-fill"></div></div><span class="bar-num" id="health-num">100</span></div>
+      <div class="bar-row"><span class="bar-label">🍗</span><div class="bar"><div id="hunger-fill"></div></div><span class="bar-num" id="hunger-num">100</span></div>
+    </div>
+    <div id="clock" class="panel">
+      <div id="day-label">Day 1</div>
+      <div id="phase-row"><span id="phase-icon">☀️</span> <span id="phase-label">Daytime</span></div>
+      <div id="time-track"><div id="time-marker" style="left:12%"></div></div>
+    </div>
+    <div id="bagbar" class="panel">
+      <div id="bag-title">🎒 Bag <span>背包</span></div>
+      <div id="inventory"></div>
+    </div>
+  </div>
+  <div id="objective"></div>
+  <div id="messages"></div>
+  <div id="craftbar">
+    <button data-craft="campfire">🔥 Campfire <small>1</small><br><small>5🪵 3🪨</small></button>
+    <button data-craft="torch">🔦 Torch <small>2</small><br><small>2🪵 1🌾</small></button>
+    <button data-craft="shelter">⛺ Shelter <small>3</small><br><small>8🪵 4🌾</small></button>
+    <button data-craft="spear">🔱 Spear <small>4</small><br><small>3🪵 2🪨</small></button>
+    <button data-craft="bow"><span id="bow-name">🏹 Bow</span> <small>5</small><br><small id="bow-cost">4🪵 2🌾</small></button>
+    <button data-craft="axe">🪓 Axe <small>6</small><br><small>2🪵 2🪨</small></button>
+    <button id="eat-btn">🍽️ Eat <small>F</small></button>
+    <button id="cook-btn">🍳 Cook <small>C</small></button>
+  </div>
+  <div id="help">WASD move · E gather · click walk<br>Space attack · Q / right-click shoot · R fire · P pause · M mute</div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
